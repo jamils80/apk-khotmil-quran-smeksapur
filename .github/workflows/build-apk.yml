@@ -394,7 +394,7 @@ jobs:
           mkdir -p app/src/main/res/drawable-nodpi
           cp /tmp/logo_work/logo_sekolah.png app/src/main/res/drawable-nodpi/logo_sekolah.png
           APP_ID="id.sch.smkn1purwoasri.khotmilquran" \
-          APP_NAME="Khotmil Qur&apos;an Smeksapur" \
+          APP_NAME="Khotmil Quran Smeksapur" \
           TARGET_URL="https://jamils80.github.io/khotmil-quran-smeksapur/" \
           ACCENT_COLOR="#047857" \
           python3 -c 'import os; exec(os.environ["PROJECT_SCRIPT"])'
