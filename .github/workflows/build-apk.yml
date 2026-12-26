@@ -95,6 +95,11 @@ jobs:
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
                     <uses-permission android:name="android.permission.INTERNET" />
                     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+                    <queries>
+                        <intent>
+                            <action android:name="android.intent.action.TTS_SERVICE" />
+                        </intent>
+                    </queries>
                     <application
                         android:allowBackup="true"
                         android:icon="@drawable/ic_launcher"
@@ -184,11 +189,13 @@ jobs:
 
                                     @Override
                                     public void onDone(String utteranceId) {{
-                                        runOnUiThread(() -> {{
-                                            if (webView != null) {{
-                                                webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                            }}
-                                        }});
+                                        if ("doa_khotmil_end".equals(utteranceId)) {{
+                                            runOnUiThread(() -> {{
+                                                if (webView != null) {{
+                                                    webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
+                                                }}
+                                            }});
+                                        }}
                                     }}
 
                                     @Override
@@ -239,7 +246,29 @@ jobs:
                                         return;
                                     }}
                                     tts.setSpeechRate(rate > 0 ? rate : 0.9f);
-                                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "doa_khotmil_tts");
+                                    tts.stop();
+
+                                    // Pecah teks per kalimat agar tidak melebihi batas karakter Android TTS
+                                    String[] chunks = text.split("(?<=[.!?])\\s+");
+                                    int lastIndex = -1;
+                                    for (int i = 0; i < chunks.length; i++) {{
+                                        if (!chunks[i].trim().isEmpty()) lastIndex = i;
+                                    }}
+                                    if (lastIndex == -1) {{
+                                        if (webView != null) {{
+                                            webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
+                                        }}
+                                        return;
+                                    }}
+                                    boolean first = true;
+                                    for (int i = 0; i < chunks.length; i++) {{
+                                        String part = chunks[i].trim();
+                                        if (part.isEmpty()) continue;
+                                        int queueMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                                        first = false;
+                                        String uid = (i == lastIndex) ? "doa_khotmil_end" : "doa_khotmil_" + i;
+                                        tts.speak(part, queueMode, null, uid);
+                                    }}
                                 }});
                             }}
 
