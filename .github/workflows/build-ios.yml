@@ -28,9 +28,18 @@ jobs:
       - name: Prepare web assets (www folder)
         run: |
           mkdir -p www
-          cp index.html www/
-          cp *.png www/ 2>/dev/null || true
-          cp *.jpg www/ 2>/dev/null || true
+          HTML_FILE=$(find . -maxdepth 5 -name "index.html" -not -path "./www/*" -not -path "./node_modules/*" | head -n 1)
+          if [ -z "$HTML_FILE" ]; then
+            echo "Error: file index.html tidak ditemukan di repository!"
+            echo "Isi repository:"
+            ls -la
+            exit 1
+          fi
+          HTML_DIR=$(dirname "$HTML_FILE")
+          echo "Ditemukan index.html di: $HTML_DIR"
+          cp "$HTML_FILE" www/index.html
+          cp "$HTML_DIR"/*.png www/ 2>/dev/null || true
+          cp "$HTML_DIR"/*.jpg www/ 2>/dev/null || true
 
       - name: Initialize Capacitor & Add iOS platform
         run: |
