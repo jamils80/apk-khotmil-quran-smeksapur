@@ -128,6 +128,7 @@ jobs:
                 import android.app.DownloadManager;
                 import android.content.Intent;
                 import android.net.Uri;
+                import android.os.Build;
                 import android.os.Bundle;
                 import android.os.Environment;
                 import android.os.Message;
@@ -179,7 +180,7 @@ jobs:
                         webView = new WebView(this);
                         setContentView(webView);
 
-                        // Inisialisasi Android Text-to-Speech
+                        // Inisialisasi Android Text-to-Speech (prioritas engine Google)
                         tts = new TextToSpeech(this, status -> {{
                             if (status == TextToSpeech.SUCCESS) {{
                                 isTtsReady = true;
@@ -201,14 +202,17 @@ jobs:
                                     @Override
                                     public void onError(String utteranceId) {{
                                         runOnUiThread(() -> {{
+                                            Toast.makeText(MainActivity.this, "TTS Error: gagal memutar kalimat", Toast.LENGTH_SHORT).show();
                                             if (webView != null) {{
                                                 webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
                                             }}
                                         }});
                                     }}
                                 }});
+                            }} else {{
+                                Toast.makeText(MainActivity.this, "Inisialisasi TTS gagal (kode: " + status + ")", Toast.LENGTH_LONG).show();
                             }}
-                        }});
+                        }}, "com.google.android.tts");
 
                         WebSettings settings = webView.getSettings();
                         settings.setJavaScriptEnabled(true);
@@ -220,6 +224,10 @@ jobs:
                         settings.setUseWideViewPort(true);
                         settings.setSupportMultipleWindows(true);
                         settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {{
+                            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                        }}
                         settings.setUserAgentString(settings.getUserAgentString().replace("; wv", ""));
 
                         // Jembatan JavaScript -> Android Text-to-Speech
@@ -227,6 +235,7 @@ jobs:
                             @JavascriptInterface
                             public void speak(String text, String langCode, float rate) {{
                                 runOnUiThread(() -> {{
+                                    Toast.makeText(MainActivity.this, "Memulai suara TTS (" + langCode + ")...", Toast.LENGTH_SHORT).show();
                                     if (!isTtsReady || tts == null) {{
                                         Toast.makeText(MainActivity.this, "Mesin Text-to-Speech belum siap", Toast.LENGTH_SHORT).show();
                                         if (webView != null) {{
