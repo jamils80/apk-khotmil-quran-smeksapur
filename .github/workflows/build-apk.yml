@@ -16,26 +16,14 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Unduh & Validasi Logo SMK dari Google Drive
+      - name: Unduh icon.png dari Repository index.html
         run: |
-          mkdir -p /tmp/logo_work
-          DRIVE_ID="1KZZymSyz_c9hLLoV2Rcx5_VrabMre6Db"
-          curl -fL -A "Mozilla/5.0" "https://drive.usercontent.google.com/download?id=${DRIVE_ID}&export=download&confirm=t" -o /tmp/logo_work/raw_logo || true
-          if ! file /tmp/logo_work/raw_logo | grep -qiE "image|PNG|JPEG"; then
-            curl -fL -A "Mozilla/5.0" "https://drive.google.com/uc?export=download&id=${DRIVE_ID}" -o /tmp/logo_work/raw_logo || true
-          fi
+          mkdir -p /tmp/icon_work
+          # Ambil icon.png langsung dari repo GitHub Pages (khotmil-quran-smeksapur)
+          curl -fL "https://raw.githubusercontent.com/jamils80/khotmil-quran-smeksapur/main/icon.png" -o /tmp/icon_work/icon.png || \
+          curl -fL "https://raw.githubusercontent.com/jamils80/khotmil-quran-smeksapur/master/icon.png" -o /tmp/icon_work/icon.png
+          ls -lh /tmp/icon_work/icon.png
           pip install -q pillow
-          python3 -c '
-          import os
-          from PIL import Image
-          path = "/tmp/logo_work/raw_logo"
-          if os.path.isfile(path) and os.path.getsize(path) > 500:
-              img = Image.open(path).convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS)
-              img.save("/tmp/logo_work/logo_sekolah.png", "PNG")
-              print("BERHASIL memproses logo sekolah.")
-          else:
-              raise RuntimeError("Logo gagal diunduh dari Google Drive!")
-          '
 
       - name: Siapkan Template Proyek Android WebView
         env:
@@ -45,46 +33,9 @@ jobs:
             app_id = os.environ["APP_ID"]
             app_name = os.environ["APP_NAME"]
             target_url = os.environ["TARGET_URL"]
-            accent_color = os.environ["ACCENT_COLOR"]
             pkg_path = app_id.replace(".", "/")
 
             files = {
-                "app/src/main/res/drawable/bg_khotmil.xml": f"""
-                <?xml version="1.0" encoding="utf-8"?>
-                <vector xmlns:android="http://schemas.android.com/apk/res/android"
-                    android:width="108dp"
-                    android:height="108dp"
-                    android:viewportWidth="108"
-                    android:viewportHeight="108">
-                    <!-- Latar belakang hijau zamrud -->
-                    <path android:fillColor="{accent_color}" android:pathData="M24,0 L84,0 Q108,0 108,24 L108,84 Q108,108 84,108 L24,108 Q0,108 0,84 L0,24 Q0,0 24,0 Z" />
-                    <!-- Bingkai dekoratif sudut -->
-                    <path android:fillColor="#FFFFFF" android:fillAlpha="0.08" android:strokeColor="#FACC15" android:strokeWidth="2" android:pathData="M14,10 L94,10 Q98,10 98,14 L98,94 Q98,98 94,98 L14,98 Q10,98 10,94 L10,14 Q10,10 14,10 Z" />
-                    <!-- Ilustrasi Al-Qur'an Terbuka (Bagian Atas) -->
-                    <!-- Sampul / Rehal -->
-                    <path android:fillColor="#D97706" android:pathData="M22,26 L54,32 L86,26 L86,52 L54,58 L22,52 Z" />
-                    <!-- Halaman Kiri -->
-                    <path android:fillColor="#FFFBEB" android:strokeColor="#FACC15" android:strokeWidth="1.2" android:pathData="M26,22 Q40,20 53,27 L53,51 Q40,44 26,46 Z" />
-                    <!-- Halaman Kanan -->
-                    <path android:fillColor="#FFFBEB" android:strokeColor="#FACC15" android:strokeWidth="1.2" android:pathData="M82,22 Q68,20 55,27 L55,51 Q68,44 82,46 Z" />
-                    <!-- Garis Teks Ayat Kiri -->
-                    <path android:strokeColor="#92400E" android:strokeWidth="1.2" android:pathData="M31,29 L48,31 M31,34 L48,36 M31,39 L48,41" />
-                    <!-- Garis Teks Ayat Kanan -->
-                    <path android:strokeColor="#92400E" android:strokeWidth="1.2" android:pathData="M60,31 L77,29 M60,36 L77,34 M60,41 L77,39" />
-                    <!-- Pita Pembatas -->
-                    <path android:fillColor="#EF4444" android:pathData="M53,50 L55,50 L55,60 L54,57 L53,60 Z" />
-                </vector>
-                """,
-                "app/src/main/res/drawable/ic_launcher.xml": """
-                <?xml version="1.0" encoding="utf-8"?>
-                <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-                    <item android:drawable="@drawable/bg_khotmil" />
-                    <!-- Logo Sekolah di bawah gambar Al-Qur'an -->
-                    <item android:top="60dp" android:bottom="12dp" android:left="36dp" android:right="36dp">
-                        <bitmap android:gravity="fill" android:src="@drawable/logo_sekolah" />
-                    </item>
-                </layer-list>
-                """,
                 "app/src/main/res/values/strings.xml": f"""
                 <resources>
                     <string name="app_name">{app_name}</string>
@@ -102,9 +53,9 @@ jobs:
                     </queries>
                     <application
                         android:allowBackup="true"
-                        android:icon="@drawable/ic_launcher"
+                        android:icon="@mipmap/ic_launcher"
                         android:label="@string/app_name"
-                        android:roundIcon="@drawable/ic_launcher"
+                        android:roundIcon="@mipmap/ic_launcher_round"
                         android:supportsRtl="true"
                         android:usesCleartextTraffic="true"
                         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
@@ -148,13 +99,19 @@ jobs:
                 import androidx.activity.result.ActivityResultLauncher;
                 import androidx.activity.result.contract.ActivityResultContracts;
                 import androidx.appcompat.app.AppCompatActivity;
+
+                import java.util.ArrayList;
+                import java.util.List;
                 import java.util.Locale;
 
-                public class MainActivity extends AppCompatActivity {{
+                public class MainActivity extends AppCompatActivity implements TextToSpeech.OnInitListener {{
                     private static final String TARGET_URL = "{target_url}";
                     private WebView webView;
                     private TextToSpeech tts;
                     private boolean isTtsReady = false;
+                    private String pendingText = null;
+                    private String pendingLang = null;
+                    private float pendingRate = 1.0f;
                     private long backPressedTime = 0;
                     private ValueCallback<Uri[]> fileUploadCallback;
 
@@ -180,39 +137,8 @@ jobs:
                         webView = new WebView(this);
                         setContentView(webView);
 
-                        // Inisialisasi Android Text-to-Speech (prioritas engine Google)
-                        tts = new TextToSpeech(this, status -> {{
-                            if (status == TextToSpeech.SUCCESS) {{
-                                isTtsReady = true;
-                                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {{
-                                    @Override
-                                    public void onStart(String utteranceId) {{}}
-
-                                    @Override
-                                    public void onDone(String utteranceId) {{
-                                        if ("doa_khotmil_end".equals(utteranceId)) {{
-                                            runOnUiThread(() -> {{
-                                                if (webView != null) {{
-                                                    webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                                }}
-                                            }});
-                                        }}
-                                    }}
-
-                                    @Override
-                                    public void onError(String utteranceId) {{
-                                        runOnUiThread(() -> {{
-                                            Toast.makeText(MainActivity.this, "TTS Error: gagal memutar kalimat", Toast.LENGTH_SHORT).show();
-                                            if (webView != null) {{
-                                                webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                            }}
-                                        }});
-                                    }}
-                                }});
-                            }} else {{
-                                Toast.makeText(MainActivity.this, "Inisialisasi TTS gagal (kode: " + status + ")", Toast.LENGTH_LONG).show();
-                            }}
-                        }}, "com.google.android.tts");
+                        // Inisialisasi Android Text-to-Speech menggunakan engine default HP (seperti build-apk 4)
+                        tts = new TextToSpeech(this, this);
 
                         WebSettings settings = webView.getSettings();
                         settings.setJavaScriptEnabled(true);
@@ -230,66 +156,8 @@ jobs:
                         }}
                         settings.setUserAgentString(settings.getUserAgentString().replace("; wv", ""));
 
-                        // Jembatan JavaScript -> Android Text-to-Speech
-                        webView.addJavascriptInterface(new Object() {{
-                            @JavascriptInterface
-                            public void speak(String text, String langCode, float rate) {{
-                                runOnUiThread(() -> {{
-                                    Toast.makeText(MainActivity.this, "Memulai suara TTS (" + langCode + ")...", Toast.LENGTH_SHORT).show();
-                                    if (!isTtsReady || tts == null) {{
-                                        Toast.makeText(MainActivity.this, "Mesin Text-to-Speech belum siap", Toast.LENGTH_SHORT).show();
-                                        if (webView != null) {{
-                                            webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                        }}
-                                        return;
-                                    }}
-                                    Locale locale = (langCode != null && langCode.toLowerCase().startsWith("ar"))
-                                        ? new Locale("ar", "SA")
-                                        : new Locale("id", "ID");
-                                    int result = tts.setLanguage(locale);
-                                    if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {{
-                                        Toast.makeText(MainActivity.this, "Paket suara bahasa ini belum terpasang di HP Anda", Toast.LENGTH_LONG).show();
-                                        if (webView != null) {{
-                                            webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                        }}
-                                        return;
-                                    }}
-                                    tts.setSpeechRate(rate > 0 ? rate : 0.9f);
-                                    tts.stop();
-
-                                    // Pecah teks per kalimat agar tidak melebihi batas karakter Android TTS
-                                    String[] chunks = text.split("(?<=[.!?])\\s+");
-                                    int lastIndex = -1;
-                                    for (int i = 0; i < chunks.length; i++) {{
-                                        if (!chunks[i].trim().isEmpty()) lastIndex = i;
-                                    }}
-                                    if (lastIndex == -1) {{
-                                        if (webView != null) {{
-                                            webView.evaluateJavascript("if (window.__onAndroidTtsEnd) window.__onAndroidTtsEnd();", null);
-                                        }}
-                                        return;
-                                    }}
-                                    boolean first = true;
-                                    for (int i = 0; i < chunks.length; i++) {{
-                                        String part = chunks[i].trim();
-                                        if (part.isEmpty()) continue;
-                                        int queueMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                                        first = false;
-                                        String uid = (i == lastIndex) ? "doa_khotmil_end" : "doa_khotmil_" + i;
-                                        tts.speak(part, queueMode, null, uid);
-                                    }}
-                                }});
-                            }}
-
-                            @JavascriptInterface
-                            public void stop() {{
-                                runOnUiThread(() -> {{
-                                    if (tts != null) {{
-                                        tts.stop();
-                                    }}
-                                }});
-                            }}
-                        }}, "AndroidTTS");
+                        // Jembatan JavaScript -> Android Text-to-Speech (window.AndroidTTS)
+                        webView.addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");
 
                         CookieManager cookieManager = CookieManager.getInstance();
                         cookieManager.setAcceptCookie(true);
@@ -415,6 +283,101 @@ jobs:
                     }}
 
                     @Override
+                    public void onInit(int status) {{
+                        if (status == TextToSpeech.SUCCESS) {{
+                            isTtsReady = true;
+                            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {{
+                                @Override
+                                public void onStart(String utteranceId) {{}}
+
+                                @Override
+                                public void onDone(String utteranceId) {{
+                                    if ("END_OF_SPEECH".equals(utteranceId)) {{
+                                        notifyJsTtsEnd();
+                                    }}
+                                }}
+
+                                @Override
+                                public void onError(String utteranceId) {{
+                                    notifyJsTtsEnd();
+                                }}
+                            }});
+
+                            if (pendingText != null) {{
+                                speakChunks(pendingText, pendingLang, pendingRate);
+                                pendingText = null;
+                            }}
+                        }}
+                    }}
+
+                    private void notifyJsTtsEnd() {{
+                        runOnUiThread(() -> {{
+                            if (webView != null) {{
+                                webView.evaluateJavascript("if (window.__onAndroidTtsEnd) {{ window.__onAndroidTtsEnd(); }}", null);
+                            }}
+                        }});
+                    }}
+
+                    private void speakChunks(String text, String langTag, float rate) {{
+                        if (tts == null || !isTtsReady) {{
+                            pendingText = text;
+                            pendingLang = langTag;
+                            pendingRate = rate;
+                            return;
+                        }}
+
+                        Locale locale = Locale.forLanguageTag(langTag != null ? langTag : "id-ID");
+                        int langResult = tts.setLanguage(locale);
+                        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {{
+                            runOnUiThread(() -> Toast.makeText(
+                                MainActivity.this,
+                                "Paket suara " + langTag + " belum terpasang di HP ini.",
+                                Toast.LENGTH_LONG
+                            ).show());
+                            notifyJsTtsEnd();
+                            return;
+                        }}
+
+                        tts.setSpeechRate(rate > 0 ? rate : 1.0f);
+                        tts.stop();
+
+                        // Pecah teks panjang menjadi potongan <= 3500 karakter agar tidak gagal di Android TTS
+                        List<String> chunks = new ArrayList<>();
+                        int maxLen = 3500;
+                        String remaining = text.trim();
+                        while (remaining.length() > maxLen) {{
+                            int splitAt = remaining.lastIndexOf('.', maxLen);
+                            if (splitAt <= 0) splitAt = remaining.lastIndexOf(' ', maxLen);
+                            if (splitAt <= 0) splitAt = maxLen;
+                            chunks.add(remaining.substring(0, splitAt + 1).trim());
+                            remaining = remaining.substring(splitAt + 1).trim();
+                        }}
+                        if (!remaining.isEmpty()) chunks.add(remaining);
+
+                        for (int i = 0; i < chunks.size(); i++) {{
+                            int queueMode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                            String uttId = (i == chunks.size() - 1) ? "END_OF_SPEECH" : ("CHUNK_" + i);
+                            tts.speak(chunks.get(i), queueMode, null, uttId);
+                        }}
+                    }}
+
+                    public class AndroidTTSBridge {{
+                        @JavascriptInterface
+                        public void speak(String text, String lang, float rate) {{
+                            runOnUiThread(() -> speakChunks(text, lang, rate));
+                        }}
+
+                        @JavascriptInterface
+                        public void stop() {{
+                            runOnUiThread(() -> {{
+                                if (tts != null) {{
+                                    tts.stop();
+                                }}
+                            }});
+                        }}
+                    }}
+
+                    @Override
                     protected void onDestroy() {{
                         if (tts != null) {{
                             tts.stop();
@@ -504,15 +467,33 @@ jobs:
           chmod +x gradlew
           mkdir -p outputs
 
-          # === BUILD APK KHOTMIL QUR'AN SMEKSAPUR ===
+          # === SIAPKAN PROYEK & GENERATE IKON DARI icon.png ===
           rm -rf app
-          mkdir -p app/src/main/res/drawable-nodpi
-          cp /tmp/logo_work/logo_sekolah.png app/src/main/res/drawable-nodpi/logo_sekolah.png
           APP_ID="id.sch.smkn1purwoasri.khotmilquran" \
           APP_NAME="Khotmil Quran Smeksapur" \
           TARGET_URL="https://jamils80.github.io/khotmil-quran-smeksapur/" \
-          ACCENT_COLOR="#047857" \
           python3 -c 'import os; exec(os.environ["PROJECT_SCRIPT"])'
+
+          python3 - << 'EOF'
+          import os
+          from PIL import Image
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          img = Image.open("/tmp/icon_work/icon.png").convert("RGBA")
+          for folder, size in sizes.items():
+              path = f"app/src/main/res/{folder}"
+              os.makedirs(path, exist_ok=True)
+              resized = img.resize((size, size), Image.Resampling.LANCZOS)
+              resized.save(f"{path}/ic_launcher.png")
+              resized.save(f"{path}/ic_launcher_round.png")
+          print("Berhasil membuat semua ukuran ikon APK dari icon.png")
+          EOF
+
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk outputs/Khotmil-Quran-Smeksapur.apk
 
