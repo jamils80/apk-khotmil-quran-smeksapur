@@ -60,7 +60,7 @@ jobs:
       - name: Pasang icon.png sebagai Ikon Aplikasi iOS (1024x1024)
         run: |
           if [ -f "/tmp/icon_work/icon.png" ]; then
-            python3 -m pip install -q pillow
+            python3 -m pip install -q --break-system-packages pillow
             python3 -c '
           import os, json
           from PIL import Image
