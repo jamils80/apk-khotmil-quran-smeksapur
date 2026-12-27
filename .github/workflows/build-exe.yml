@@ -1,0 +1,163 @@
+name: Build Windows EXE (Khotmil Qur'an Smeksapur)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - '.github/workflows/build-exe.yml'
+
+jobs:
+  build-exe:
+    name: Build Windows .exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Ambil icon.png dari Repository index.html & Konversi ke icon.ico
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build" | Out-Null
+          try {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jamils80/khotmil-quran-smeksapur/main/icon.png" -OutFile "build/icon.png"
+          } catch {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jamils80/khotmil-quran-smeksapur/master/icon.png" -OutFile "build/icon.png"
+          }
+
+          pip install -q pillow
+          python -c "
+          from PIL import Image
+          img = Image.open('build/icon.png').convert('RGBA')
+          img.save('build/icon.ico', format='ICO', sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+          print('Berhasil membuat build/icon.ico dari icon.png')
+          "
+
+      - name: Siapkan Proyek Electron
+        shell: pwsh
+        run: |
+          @'
+          const { app, BrowserWindow, shell } = require('electron');
+          const path = require('path');
+
+          // Aktifkan autoplay agar audio TTS doa berjalan lancar tanpa hambatan kebijakan browser
+          app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+          const TARGET_URL = 'https://jamils80.github.io/khotmil-quran-smeksapur/';
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1200,
+              height: 800,
+              minWidth: 420,
+              minHeight: 600,
+              title: "Khotmil Qur'an - SMKN 1 Purwoasri",
+              icon: path.join(__dirname, 'build', 'icon.ico'),
+              autoHideMenuBar: true,
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true
+              }
+            });
+
+            win.loadURL(TARGET_URL);
+
+            // Arahkan tautan WhatsApp / Google Sheet eksternal ke browser default Windows
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (
+                url.includes('whatsapp.com') ||
+                url.includes('docs.google.com/spreadsheets') ||
+                url.includes('drive.google.com')
+              ) {
+                shell.openExternal(url);
+                return { action: 'deny' };
+              }
+              return { action: 'allow' };
+            });
+
+            win.webContents.on('will-navigate', (event, url) => {
+              if (
+                url.includes('whatsapp.com') ||
+                url.includes('docs.google.com/spreadsheets') ||
+                url.includes('drive.google.com')
+              ) {
+                event.preventDefault();
+                shell.openExternal(url);
+              }
+            });
+          }
+
+          app.whenReady().then(() => {
+            createWindow();
+            app.on('activate', () => {
+              if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            });
+          });
+
+          app.on('window-all-closed', () => {
+            if (process.platform !== 'darwin') app.quit();
+          });
+          '@ | Set-Content -Path "main.js" -Encoding UTF8
+
+          @'
+          {
+            "name": "khotmil-quran-smeksapur",
+            "version": "1.0.0",
+            "description": "Khotmil Qur'an SMKN 1 Purwoasri Desktop App",
+            "main": "main.js",
+            "scripts": {
+              "start": "electron .",
+              "dist": "electron-builder --win portable"
+            },
+            "build": {
+              "appId": "id.sch.smkn1purwoasri.khotmilquran",
+              "productName": "KhotmilQuran-SMKN1Purwoasri",
+              "directories": {
+                "output": "dist"
+              },
+              "files": [
+                "main.js",
+                "build/**/*"
+              ],
+              "win": {
+                "target": [
+                  {
+                    "target": "portable",
+                    "arch": [
+                      "x64"
+                    ]
+                  }
+                ],
+                "icon": "build/icon.ico",
+                "artifactName": "KhotmilQuran-SMKN1Purwoasri.exe"
+              }
+            }
+          }
+          '@ | Set-Content -Path "package.json" -Encoding UTF8
+
+      - name: Install Electron & Electron-Builder
+        run: npm install --save-dev electron electron-builder
+
+      - name: Build Portable .exe
+        run: npm run dist
+
+      - name: Upload .exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KhotmilQuran-Windows-EXE
+          path: dist/KhotmilQuran-SMKN1Purwoasri.exe
+          retention-days: 14
