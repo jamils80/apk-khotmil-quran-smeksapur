@@ -5,10 +5,8 @@ on:
   push:
     branches:
       - main
+      - master
     paths:
-      - 'index.html'
-      - '*.png'
-      - '*.jpg'
       - '.github/workflows/build-ios.yml'
 
 jobs:
@@ -17,29 +15,25 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Prepare web assets (www folder)
+      - name: Ambil index.html & icon.png dari Repository Web
         run: |
-          mkdir -p www
-          HTML_FILE=$(find . -maxdepth 5 -name "index.html" -not -path "./www/*" -not -path "./node_modules/*" | head -n 1)
-          if [ -z "$HTML_FILE" ]; then
-            echo "Error: file index.html tidak ditemukan di repository!"
-            echo "Isi repository:"
-            ls -la
-            exit 1
+          mkdir -p www /tmp/icon_work
+          git clone --depth 1 https://github.com/jamils80/khotmil-quran-smeksapur.git web-src
+          cp web-src/index.html www/index.html
+          cp web-src/*.png www/ 2>/dev/null || true
+          cp web-src/*.jpg www/ 2>/dev/null || true
+          if [ -f "web-src/icon.png" ]; then
+            cp web-src/icon.png /tmp/icon_work/icon.png
+          else
+            echo "Warning: icon.png tidak ditemukan di repository web!"
           fi
-          HTML_DIR=$(dirname "$HTML_FILE")
-          echo "Ditemukan index.html di: $HTML_DIR"
-          cp "$HTML_FILE" www/index.html
-          cp "$HTML_DIR"/*.png www/ 2>/dev/null || true
-          cp "$HTML_DIR"/*.jpg www/ 2>/dev/null || true
+          rm -rf web-src
+          ls -lh www/
 
       - name: Initialize Capacitor & Add iOS platform
         run: |
@@ -47,7 +41,191 @@ jobs:
           npm install @capacitor/core @capacitor/cli @capacitor/ios
           npx cap init "Khotmil Quran" "id.sch.smkn1purwoasri.khotmil" --web-dir www
           npx cap add ios
-          npx cap sync ios
+
+      - name: Arahkan iOS ke URL GitHub Pages (Auto-Update)
+        run: |
+          python3 - << 'EOF'
+          import json
+          with open("capacitor.config.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          cfg["server"] = {
+              "url": "https://jamils80.github.io/khotmil-quran-smeksapur/",
+              "cleartext": False
+          }
+          with open("capacitor.config.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2)
+          print("Berhasil mengatur server.url ke GitHub Pages")
+          EOF
+
+      - name: Pasang icon.png sebagai Ikon Aplikasi iOS (1024x1024)
+        run: |
+          if [ -f "/tmp/icon_work/icon.png" ]; then
+            python3 -m pip install -q pillow
+            python3 - << 'EOF'
+            import os, json
+            from PIL import Image
+
+            icon_set_dir = "ios/App/App/Assets.xcassets/AppIcon.appiconset"
+            os.makedirs(icon_set_dir, exist_ok=True)
+
+            # iOS melarang alpha channel/transparansi pada ikon App Store/Launch
+            img = Image.open("/tmp/icon_work/icon.png").convert("RGBA")
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            bg.paste(img, mask=img.split()[3])
+            bg = bg.resize((1024, 1024), Image.Resampling.LANCZOS)
+            bg.save(os.path.join(icon_set_dir, "AppIcon-512@2x.png"), "PNG")
+
+            contents = {
+                "images": [
+                    {
+                        "filename": "AppIcon-512@2x.png",
+                        "idiom": "universal",
+                        "platform": "ios",
+                        "size": "1024x1024"
+                    }
+                ],
+                "info": {
+                    "author": "xcode",
+                    "version": 1
+                }
+            }
+            with open(os.path.join(icon_set_dir, "Contents.json"), "w", encoding="utf-8") as f:
+                json.dump(contents, f, indent=2)
+            print("Berhasil memasang AppIcon iOS 1024x1024 dari icon.png")
+            EOF
+          fi
+
+      - name: Pasang Native iOS TTS (AVSpeechSynthesizer -> window.AndroidTTS)
+        run: |
+          cat << 'EOF' > ios/App/App/TTSHelper.swift
+          import Foundation
+          import AVFoundation
+          import WebKit
+
+          class TTSHelper: NSObject, WKScriptMessageHandler, AVSpeechSynthesizerDelegate {
+              private let synthesizer = AVSpeechSynthesizer()
+              private weak var webView: WKWebView?
+
+              init(webView: WKWebView) {
+                  self.webView = webView
+                  super.init()
+                  self.synthesizer.delegate = self
+              }
+
+              func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+                  guard let dict = message.body as? [String: Any],
+                        let action = dict["action"] as? String else { return }
+
+                  if action == "speak" {
+                      let text = (dict["text"] as? String) ?? ""
+                      let lang = (dict["lang"] as? String) ?? "id-ID"
+                      let rate = (dict["rate"] as? Double) ?? 0.9
+                      speak(text: text, lang: lang, rate: Float(rate))
+                  } else if action == "stop" {
+                      stop()
+                  }
+              }
+
+              private func speak(text: String, lang: String, rate: Float) {
+                  DispatchQueue.main.async {
+                      self.synthesizer.stopSpeaking(at: .immediate)
+                      do {
+                          try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                          try AVAudioSession.sharedInstance().setActive(true)
+                      } catch {
+                          print("AVAudioSession error:", error)
+                      }
+
+                      let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                      guard !clean.isEmpty else {
+                          self.notifyEnd()
+                          return
+                      }
+
+                      let utterance = AVSpeechUtterance(string: clean)
+                      utterance.voice = AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "id-ID")
+                      // Skala rate iOS berbeda dengan Android (0.5 adalah kecepatan normal iOS)
+                      utterance.rate = max(0.35, min(0.58, rate * 0.52))
+                      utterance.pitchMultiplier = 1.0
+                      self.synthesizer.speak(utterance)
+                  }
+              }
+
+              private func stop() {
+                  DispatchQueue.main.async {
+                      self.synthesizer.stopSpeaking(at: .immediate)
+                  }
+              }
+
+              private func notifyEnd() {
+                  DispatchQueue.main.async {
+                      self.webView?.evaluateJavaScript("if (window.__onAndroidTtsEnd) { window.__onAndroidTtsEnd(); }", completionHandler: nil)
+                  }
+              }
+
+              func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+                  notifyEnd()
+              }
+
+              func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+                  // Tidak perlu aksi tambahan saat dihentikan manual
+              }
+          }
+          EOF
+
+          python3 - << 'EOF'
+          import os
+
+          # Inject script bridge window.AndroidTTS ke WKWebView melalui AppDelegate.swift
+          app_delegate_path = "ios/App/App/AppDelegate.swift"
+          with open(app_delegate_path, "r", encoding="utf-8") as f:
+              code = f.read()
+
+          if "TTSHelper" not in code:
+              code = code.replace("import UIKit", "import UIKit\nimport WebKit\nimport Capacitor")
+              injection = """
+              private var ttsHelper: TTSHelper?
+
+              private func attachTTSBridge() {
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                      guard let vc = self.window?.rootViewController as? CAPBridgeViewController,
+                            let webView = vc.bridge?.webView else { return }
+                      let helper = TTSHelper(webView: webView)
+                      self.ttsHelper = helper
+                      let controller = webView.configuration.userContentController
+                      controller.add(helper, name: "iosTTS")
+
+                      let js = \"\"\"
+                      window.AndroidTTS = {
+                        speak: function(text, lang, rate) {
+                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
+                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'speak', text: String(text || ''), lang: String(lang || 'id-ID'), rate: Number(rate || 0.9) });
+                          }
+                        },
+                        stop: function() {
+                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
+                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'stop' });
+                          }
+                        }
+                      };
+                      \"\"\"
+                      let userScript = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+                      controller.addUserScript(userScript)
+                      webView.evaluateJavaScript(js, completionHandler: nil)
+                  }
+              }
+              """
+              code = code.replace(
+                  "func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {",
+                  injection + "\n    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {\n        attachTTSBridge()"
+              )
+              with open(app_delegate_path, "w", encoding="utf-8") as f:
+                  f.write(code)
+              print("Berhasil menyuntikkan bridge TTSHelper ke AppDelegate.swift")
+          EOF
+
+      - name: Sync Capacitor iOS
+        run: npx cap sync ios
 
       - name: Build unsigned iOS app with xcodebuild
         run: |
