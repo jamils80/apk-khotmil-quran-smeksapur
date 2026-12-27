@@ -97,10 +97,55 @@ jobs:
           
       - name: Pasang Native iOS TTS (AVSpeechSynthesizer -> window.AndroidTTS)
         run: |
-          cat << 'EOF' > ios/App/App/TTSHelper.swift
-          import Foundation
-          import AVFoundation
-          import WebKit
+          python3 - << 'EOF'
+          app_delegate_path = "ios/App/App/AppDelegate.swift"
+          with open(app_delegate_path, "r", encoding="utf-8") as f:
+              code = f.read()
+
+          # Pastikan import yang diperlukan ada & tidak duplikat
+          for imp in ["import WebKit", "import AVFoundation"]:
+              if imp not in code:
+                  code = code.replace("import UIKit", "import UIKit\n" + imp, 1)
+
+          if "TTSHelper" not in code:
+              injection = """
+              private var ttsHelper: TTSHelper?
+
+              private func attachTTSBridge() {
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                      guard let vc = self.window?.rootViewController as? CAPBridgeViewController,
+                            let webView = vc.bridge?.webView else { return }
+                      let helper = TTSHelper(webView: webView)
+                      self.ttsHelper = helper
+                      let controller = webView.configuration.userContentController
+                      controller.add(helper, name: "iosTTS")
+
+                      let js = \"\"\"
+                      window.AndroidTTS = {
+                        speak: function(text, lang, rate) {
+                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
+                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'speak', text: String(text || ''), lang: String(lang || 'id-ID'), rate: Number(rate || 0.9) });
+                          }
+                        },
+                        stop: function() {
+                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
+                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'stop' });
+                          }
+                        }
+                      };
+                      \"\"\"
+                      let userScript = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+                      controller.addUserScript(userScript)
+                      webView.evaluateJavaScript(js, completionHandler: nil)
+                  }
+              }
+              """
+              code = code.replace(
+                  "func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {",
+                  injection + "\n    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {\n        attachTTSBridge()"
+              )
+
+              helper_class = """
 
           class TTSHelper: NSObject, WKScriptMessageHandler, AVSpeechSynthesizerDelegate {
               private let synthesizer = AVSpeechSynthesizer()
@@ -144,7 +189,6 @@ jobs:
 
                       let utterance = AVSpeechUtterance(string: clean)
                       utterance.voice = AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "id-ID")
-                      // Skala rate iOS berbeda dengan Android (0.5 adalah kecepatan normal iOS)
                       utterance.rate = max(0.35, min(0.58, rate * 0.52))
                       utterance.pitchMultiplier = 1.0
                       self.synthesizer.speak(utterance)
@@ -167,63 +211,15 @@ jobs:
                   notifyEnd()
               }
 
-              func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-                  // Tidak perlu aksi tambahan saat dihentikan manual
-              }
+              func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {}
           }
-          EOF
-
-          python3 - << 'EOF'
-          import os
-
-          # Inject script bridge window.AndroidTTS ke WKWebView melalui AppDelegate.swift
-          app_delegate_path = "ios/App/App/AppDelegate.swift"
-          with open(app_delegate_path, "r", encoding="utf-8") as f:
-              code = f.read()
-
-          if "TTSHelper" not in code:
-              code = code.replace("import UIKit", "import UIKit\nimport WebKit\nimport Capacitor")
-              injection = """
-              private var ttsHelper: TTSHelper?
-
-              private func attachTTSBridge() {
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                      guard let vc = self.window?.rootViewController as? CAPBridgeViewController,
-                            let webView = vc.bridge?.webView else { return }
-                      let helper = TTSHelper(webView: webView)
-                      self.ttsHelper = helper
-                      let controller = webView.configuration.userContentController
-                      controller.add(helper, name: "iosTTS")
-
-                      let js = \"\"\"
-                      window.AndroidTTS = {
-                        speak: function(text, lang, rate) {
-                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
-                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'speak', text: String(text || ''), lang: String(lang || 'id-ID'), rate: Number(rate || 0.9) });
-                          }
-                        },
-                        stop: function() {
-                          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iosTTS) {
-                            window.webkit.messageHandlers.iosTTS.postMessage({ action: 'stop' });
-                          }
-                        }
-                      };
-                      \"\"\"
-                      let userScript = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-                      controller.addUserScript(userScript)
-                      webView.evaluateJavaScript(js, completionHandler: nil)
-                  }
-              }
-              """
-              code = code.replace(
-                  "func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {",
-                  injection + "\n    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {\n        attachTTSBridge()"
-              )
+          """
+              code = code + helper_class
               with open(app_delegate_path, "w", encoding="utf-8") as f:
                   f.write(code)
-              print("Berhasil menyuntikkan bridge TTSHelper ke AppDelegate.swift")
+              print("Berhasil menyuntikkan TTSHelper langsung ke dalam AppDelegate.swift")
           EOF
-
+          
       - name: Sync Capacitor iOS
         run: npx cap sync ios
 
